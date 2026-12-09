@@ -1,7 +1,7 @@
-"""Akilli Portfoy Optimizasyonu - egitim ve analiz amacli prototip.
+"""Akıllı Portföy Optimizasyonu ve Risk Analizi.
 
-Bu uygulama yatirim tavsiyesi degildir. Sonuclar, Yahoo Finance verilerinin
-kullanilabilirligine ve aciklanan backtest varsayimlarina baglidir.
+Bu uygulama eğitim ve analiz amaçlı bir prototiptir; yatırım tavsiyesi değildir.
+Sonuçlar veri sağlayıcısına, seçilen döneme ve açıklanan test varsayımlarına bağlıdır.
 """
 
 import warnings
@@ -14,9 +14,8 @@ import streamlit as st
 import yfinance as yf
 from pypfopt import EfficientFrontier, HRPOpt, expected_returns, risk_models
 
-# Gecici uyumluluk katmani: PyPortfolioOpt/SciPy surumleri arasindaki farklilik
-# bazi ortamlarda bu dahili sabiti bekleyebiliyor. Uzun vadede kutuphane
-# surumleri sabitlenerek bu yamaya duyulan ihtiyac ortadan kaldirilmalidir.
+# PyPortfolioOpt ile bazı SciPy sürümleri arasındaki eski uyumluluk farkı.
+# Uzun vadede bağımlılık sürümlerini sabitlemek bu yamaya duyulan ihtiyacı azaltır.
 if not hasattr(sch, "_LINKAGE_METHODS"):
     sch._LINKAGE_METHODS = {
         "single": 0,
@@ -28,33 +27,91 @@ if not hasattr(sch, "_LINKAGE_METHODS"):
         "ward": 6,
     }
 
-st.set_page_config(page_title="Akilli Portfoy Analizi", page_icon="📊", layout="wide")
-st.title("Akilli Portfoy Optimizasyonu ve Risk Analizi")
-st.caption("Altin, gumus ve Bitcoin | Markowitz, HRP ve esit agirlikli kiyaslama")
+st.set_page_config(
+    page_title="Akıllı Portföy Optimizasyonu",
+    page_icon="📊",
+    layout="wide",
+)
+
+# Arayüz: sade, tutarlı ve masaüstü/mobil ekranda okunabilir bir akademik tasarım.
+st.markdown(
+    """
+    <style>
+      .block-container {max-width: 1240px; padding-top: 2rem; padding-bottom: 3rem;}
+      .hero {
+        padding: 1.35rem 1.55rem; border-radius: 16px; margin-bottom: 1.2rem;
+        background: linear-gradient(115deg, rgba(24, 55, 83, .10), rgba(31, 128, 120, .08));
+        border: 1px solid rgba(100, 116, 139, .22);
+      }
+      .hero-kicker {font-size: .76rem; font-weight: 700; letter-spacing: .10em;
+        text-transform: uppercase; opacity: .72; margin-bottom: .35rem;}
+      .hero-title {font-size: clamp(1.55rem, 3vw, 2.15rem); font-weight: 750;
+        line-height: 1.2; margin: 0;}
+      .hero-subtitle {font-size: .98rem; opacity: .82; margin-top: .55rem;}
+      div[data-testid="stMetric"] {
+        background: rgba(128, 128, 128, .055); border: 1px solid rgba(128, 128, 128, .18);
+        padding: .85rem 1rem; border-radius: 12px;
+      }
+      div[data-testid="stMetricLabel"] p {font-size: .82rem;}
+      div[data-testid="stDataFrame"] {border: 1px solid rgba(128, 128, 128, .18); border-radius: 10px;}
+      h2 {padding-top: .35rem;}
+      .section-note {opacity: .76; font-size: .9rem; margin-top: -.45rem;}
+      @media (max-width: 700px) {
+        .block-container {padding-top: 1rem; padding-left: 1rem; padding-right: 1rem;}
+        .hero {padding: 1rem;}
+      }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    """
+    <div class="hero">
+      <div class="hero-kicker">Finansal veri analizi · Matematiksel modelleme</div>
+      <div class="hero-title">Akıllı Portföy Optimizasyonu ve Risk Analizi</div>
+      <div class="hero-subtitle">
+        Altın, gümüş ve Bitcoin varlıklarında Markowitz, Hiyerarşik Risk Paritesi (HRP)
+        ve eşit ağırlıklı portföy yaklaşımlarının karşılaştırılması
+      </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
 st.info(
-    "Bu uygulama egitim ve analiz amacli bir prototiptir; yatirim tavsiyesi vermez. "
-    "Gecmis performans gelecekteki performansi garanti etmez."
+    "Bu uygulama eğitim ve araştırma amacıyla geliştirilmiş bir karar destek prototipidir; "
+    "yatırım tavsiyesi değildir. Geçmiş performans gelecekteki performansı garanti etmez."
 )
 
 TICKERS = ["GC=F", "SI=F", "BTC-USD"]
-TICKER_NAMES = {"GC=F": "Altin", "SI=F": "Gumus", "BTC-USD": "Bitcoin"}
+TICKER_NAMES = {"GC=F": "Altın", "SI=F": "Gümüş", "BTC-USD": "Bitcoin"}
 DATA_START = "2023-11-01"
 TRAIN_FRACTION = 2 / 3
 REBALANCE_EVERY = 21
 
-st.sidebar.header("Analiz ayarlari")
+st.sidebar.header("Analiz Ayarları")
 budget = st.sidebar.number_input(
-    "Baslangic sermayesi (USD)", min_value=100.0, value=10000.0, step=500.0
+    "Başlangıç sermayesi (USD)",
+    min_value=100.0,
+    value=10000.0,
+    step=500.0,
+    format="%.2f",
 )
 commission_pct = st.sidebar.slider(
-    "Islem komisyonu (%)", min_value=0.0, max_value=1.0, value=0.2, step=0.05
+    "İşlem komisyonu (%)",
+    min_value=0.0,
+    max_value=1.0,
+    value=0.2,
+    step=0.05,
+    format="%.2f",
 )
 commission_rate = commission_pct / 100.0
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_prices():
-    """Indirilen fiyat serilerini ortak tarihlerde hizalar ve eksikleri temizler."""
+    """Fiyat serilerini ortak tarihlerde hizalar ve eksik gözlemleri temizler."""
     raw = yf.download(
         TICKERS,
         start=DATA_START,
@@ -64,7 +121,7 @@ def fetch_prices():
         threads=True,
     )
     if raw is None or raw.empty:
-        raise ValueError("Veri saglayicidan fiyat verisi alinamadi.")
+        raise ValueError("Veri sağlayıcıdan fiyat verisi alınamadı.")
 
     if isinstance(raw.columns, pd.MultiIndex):
         if "Close" in raw.columns.get_level_values(0):
@@ -72,39 +129,36 @@ def fetch_prices():
         elif "Close" in raw.columns.get_level_values(1):
             prices = raw.xs("Close", axis=1, level=1).copy()
         else:
-            raise ValueError("Indirilen veride kapanis fiyatlari bulunamadi.")
+            raise ValueError("İndirilen veride kapanış fiyatları bulunamadı.")
     else:
-        if "Close" not in raw.columns:
-            raise ValueError("Indirilen veride Close sutunu bulunamadi.")
-        prices = raw[["Close"]].copy()
-        if len(TICKERS) == 1:
-            prices.columns = TICKERS
+        raise ValueError("Birden fazla varlık için beklenen fiyat tablosu alınamadı.")
 
     missing = [ticker for ticker in TICKERS if ticker not in prices.columns]
     if missing:
-        raise ValueError("Eksik varlik verisi: " + ", ".join(missing))
+        raise ValueError("Eksik varlık verisi: " + ", ".join(missing))
 
     prices = prices[TICKERS].rename(columns=TICKER_NAMES)
     prices = prices.replace([np.inf, -np.inf], np.nan).dropna(how="any")
     if len(prices) < 250:
         raise ValueError(
-            f"Analiz icin yeterli ortak fiyat gozlemi yok: {len(prices)} satir bulundu."
+            f"Analiz için yeterli ortak fiyat gözlemi yok: {len(prices)} satır bulundu."
         )
     return prices
 
 
-try:
-    prices = fetch_prices()
-except Exception as exc:
-    st.error(f"Fiyat verisi alinamadi veya dogrulanamadi: {exc}")
-    st.stop()
+with st.spinner("Piyasa verileri alınıyor ve hazırlanıyor..."):
+    try:
+        prices = fetch_prices()
+    except Exception as exc:
+        st.error(f"Fiyat verisi alınamadı veya doğrulanamadı: {exc}")
+        st.stop()
 
-# Tum getirileri once hesaplayip tarih sinirinda ayirmak, ilk test gununun
-# bir onceki egitim gunu kapanisina gore getirisinin kaybolmasini engeller.
+# Getirileri ayrımdan önce hesaplamak, test döneminin ilk günündeki getiriyi
+# önceki eğitim günü kapanışına göre korur.
 all_returns = prices.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan).dropna()
 split_pos = int(len(prices) * TRAIN_FRACTION)
 if split_pos < 2 or split_pos >= len(prices):
-    st.error("Egitim/test ayrimi icin yeterli veri bulunmuyor.")
+    st.error("Eğitim-test ayrımı için yeterli veri bulunmuyor.")
     st.stop()
 
 test_start_date = prices.index[split_pos]
@@ -114,77 +168,74 @@ train_returns = all_returns.loc[all_returns.index < test_start_date]
 test_returns = all_returns.loc[all_returns.index >= test_start_date]
 
 if train_returns.empty or test_returns.empty:
-    st.error("Egitim veya test doneminde getiri gozlemi bulunamadi.")
+    st.error("Eğitim veya test döneminde getiri gözlemi bulunamadı.")
     st.stop()
 
-# 1. Markowitz: once maksimum Sharpe; cozum basarisizsa minimum varyans.
+# 1. Markowitz: önce maksimum Sharpe; çözüm başarısızsa minimum varyans.
 try:
     mu = expected_returns.mean_historical_return(train_prices, frequency=252)
     cov = risk_models.sample_cov(train_prices, frequency=252)
 except Exception as exc:
-    st.error(f"Markowitz icin beklenen getiri veya kovaryans matrisi hesaplanamadi: {exc}")
+    st.error(f"Markowitz modeli için beklenen getiri veya kovaryans matrisi hesaplanamadı: {exc}")
     st.stop()
 
-markowitz_method = "Maksimum Sharpe"
+markowitz_method = "Maksimum Sharpe Oranı"
 try:
     ef = EfficientFrontier(mu, cov, weight_bounds=(0, 1))
     ef.max_sharpe(risk_free_rate=0.0)
     markowitz_weights = ef.clean_weights()
 except Exception as first_error:
     warnings.warn(
-        f"Maksimum Sharpe optimizasyonu basarisiz; minimum varyans deneniyor: {first_error}"
+        f"Maksimum Sharpe optimizasyonu başarısız; minimum varyans deneniyor: {first_error}"
     )
-    markowitz_method = "Minimum varyans (yedek cozum)"
+    markowitz_method = "Minimum Varyans (yedek çözüm)"
     try:
         ef = EfficientFrontier(mu, cov, weight_bounds=(0, 1))
         ef.min_volatility()
         markowitz_weights = ef.clean_weights()
     except Exception as second_error:
-        st.error(f"Markowitz optimizasyonu basarisiz: {second_error}")
+        st.error(f"Markowitz optimizasyonu başarısız: {second_error}")
         st.stop()
 
-# 2. Hiyerarsik Risk Paritesi (HRP).
+# 2. Hiyerarşik Risk Paritesi (HRP).
 try:
     hrp_model = HRPOpt(train_returns)
     hrp_model.optimize()
     hrp_weights = hrp_model.clean_weights()
 except Exception as exc:
-    st.error(f"HRP optimizasyonu basarisiz; sonuc uydurulmadan analiz durduruldu: {exc}")
+    st.error(f"HRP optimizasyonu başarısız; sonuç üretilmeden analiz durduruldu: {exc}")
     st.stop()
 
-# 3. Esit agirlikli 1/N kiyaslama portfoyu.
+# 3. Eşit ağırlıklı 1/N kıyaslama portföyü.
 equal_weights = {name: 1.0 / len(prices.columns) for name in prices.columns}
 
 
 def simulate_portfolio(returns, weights, fee_rate, initial_capital, initial_date):
-    """Hedef agirliklari, 21 getiri gozleminde bir rebalansla test eder.
+    """Hedef ağırlıkları, 21 getiri gözleminde bir yeniden dengelemeyle test eder.
 
-    Komisyon, ilk alimda ve yeniden dengelemede toplam mutlak agirlik degisimi
-    (alis + satis devir hacmi yaklasimi) uzerinden uygulanir.
+    Komisyon; başlangıç alımında ve yeniden dengelemede toplam mutlak ağırlık
+    değişimi (alış ve satış hacimlerinin toplamı yaklaşımı) üzerinden uygulanır.
     """
     target = np.array([float(weights.get(col, 0.0)) for col in returns.columns], dtype=float)
     if not np.isfinite(target).all() or target.sum() <= 0:
-        raise ValueError("Portfoy agirliklari gecerli degil.")
+        raise ValueError("Portföy ağırlıkları geçerli değil.")
     target = target / target.sum()
 
     value = float(initial_capital) * (1.0 - fee_rate)
     total_fees = float(initial_capital) * fee_rate
     current_weights = target.copy()
-    values = [value]  # ilk alim komisyonundan sonraki baslangic degeri
+    values = [value]
 
     for i, (_, row) in enumerate(returns.iterrows()):
         daily_returns = row.to_numpy(dtype=float)
         if not np.isfinite(daily_returns).all():
-            raise ValueError("Test getirilerinde sayisal olmayan veya sonsuz deger bulundu.")
+            raise ValueError("Test getirilerinde geçersiz sayısal değer bulundu.")
 
-        portfolio_return = float(np.dot(current_weights, daily_returns))
-        value *= 1.0 + portfolio_return
-
-        # Getiri sonrasi varlik agirliklarinin dogal olarak nasil kaydigini hesapla.
+        value *= 1.0 + float(np.dot(current_weights, daily_returns))
         drifted_values = current_weights * (1.0 + daily_returns)
         drifted_total = float(drifted_values.sum())
         if not np.isfinite(drifted_total) or drifted_total <= 0:
-            raise ValueError("Portfoy degeri gecerli olmayan bir duruma geldi.")
+            raise ValueError("Portföy değeri geçersiz bir duruma geldi.")
         current_weights = drifted_values / drifted_total
 
         if (i + 1) % REBALANCE_EVERY == 0:
@@ -196,12 +247,13 @@ def simulate_portfolio(returns, weights, fee_rate, initial_capital, initial_date
 
         values.append(value)
 
+    # İlk veri noktası, test döneminden önceki son eğitim günüdür.
     index = pd.DatetimeIndex([initial_date]).append(pd.DatetimeIndex(returns.index))
-    equity = pd.Series(values, index=index, name="Portfoy degeri (USD)")
+    equity = pd.Series(values, index=index, name="Portföy değeri (USD)")
     daily_net_returns = equity.pct_change().dropna()
 
-    # Drawdown yoluna ilk yatirilan sermayeyi de ekle; ilk alim komisyonu da
-    # en buyuk dusus hesabinda gorunsun. CVaR ise gunluk net portfoy getirileriyle hesaplanir.
+    # Başlangıç sermayesini tepe değerlerine eklemek, ilk alım komisyonunu da
+    # maksimum düşüş hesabında görünür kılar.
     drawdown_path = np.concatenate(([float(initial_capital)], equity.to_numpy(dtype=float)))
     running_peaks = np.maximum.accumulate(drawdown_path)
     drawdowns = (drawdown_path - running_peaks) / running_peaks
@@ -216,11 +268,11 @@ def simulate_portfolio(returns, weights, fee_rate, initial_capital, initial_date
 
     ending_value = float(equity.iloc[-1])
     summary = {
-        "Net son deger (USD)": round(ending_value, 2),
+        "Net son değer (USD)": round(ending_value, 2),
         "Net toplam getiri (%)": round((ending_value / float(initial_capital) - 1.0) * 100.0, 2),
         "Toplam komisyon (USD)": round(total_fees, 2),
-        "Maksimum dusus (%)": round(max_drawdown_pct, 2),
-        "CVaR %95 gunluk getiri (%)": round(cvar_pct, 2) if np.isfinite(cvar_pct) else np.nan,
+        "Maksimum düşüş (%)": round(max_drawdown_pct, 2),
+        "CVaR %95 günlük getiri (%)": round(cvar_pct, 2) if np.isfinite(cvar_pct) else np.nan,
     }
     return summary, equity
 
@@ -236,78 +288,109 @@ try:
         test_returns, equal_weights, commission_rate, budget, previous_date
     )
 except Exception as exc:
-    st.error(f"Portfoy testi hesaplanamadi: {exc}")
+    st.error(f"Portföy testi hesaplanamadı: {exc}")
     st.stop()
 
-# Deney kosullarini raporda aynen kullanabilmek icin tarihleri acik goster.
-col_a, col_b, col_c = st.columns(3)
-col_a.metric("Ortak fiyat gozlemi", f"{len(prices):,}")
-col_b.metric("Egitim donemi", f"{prices.index[0]:%d.%m.%Y} – {train_prices.index[-1]:%d.%m.%Y}")
-col_c.metric("Test donemi", f"{test_returns.index[0]:%d.%m.%Y} – {test_returns.index[-1]:%d.%m.%Y}")
+# Veri dönemi ve deney tasarımı.
+st.subheader("Veri Dönemi ve Eğitim-Test Ayrımı")
 st.caption(
-    f"Veri baslangici: {DATA_START}. Test ayrimi kronolojiktir (%{(1-TRAIN_FRACTION)*100:.1f} test). "
-    f"Yeniden dengeleme her {REBALANCE_EVERY} test getiri gozleminde yapilir. "
-    "Varliklar, uc fiyat serisinin ortak tarihlerinde degerlendirilir."
+    "Fiyat verileri 1 Kasım 2023 tarihinden itibaren alınmıştır. Gözlemler kronolojik sırayla "
+    "eğitim ve örneklem dışı test dönemlerine ayrılmıştır."
+)
+date_col1, date_col2 = st.columns(2)
+with date_col1:
+    st.metric(
+        "Eğitim dönemi",
+        f"{train_prices.index[0]:%d.%m.%Y} – {train_prices.index[-1]:%d.%m.%Y}",
+        help="Model ağırlıkları bu dönemin verileri kullanılarak hesaplanır.",
+    )
+with date_col2:
+    st.metric(
+        "Örneklem dışı test dönemi",
+        f"{test_returns.index[0]:%d.%m.%Y} – {prices.index[-1]:%d.%m.%Y}",
+        help="Model performansı, eğitim sırasında kullanılmayan bu dönemde değerlendirilir.",
+    )
+st.caption(
+    f"Toplam {len(prices):,} ortak fiyat gözlemi. Eğitim oranı: %{TRAIN_FRACTION * 100:.1f}; "
+    f"test oranı: %{(1 - TRAIN_FRACTION) * 100:.1f}. Yeniden dengeleme, test döneminde "
+    f"her {REBALANCE_EVERY} getiri gözleminde bir yapılır."
 )
 
-st.subheader(f"{budget:,.2f} USD baslangic sermayesi icin hedef dagilimlar")
+st.divider()
+st.subheader(f"{budget:,.2f} USD Başlangıç Sermayesi İçin Portföy Dağılımları")
 weight_table = pd.DataFrame(
     {
-        "Varlik": prices.columns,
+        "Varlık": prices.columns,
         "Markowitz (%)": [100 * markowitz_weights.get(col, 0.0) for col in prices.columns],
         "HRP (%)": [100 * hrp_weights.get(col, 0.0) for col in prices.columns],
-        "Esit agirlikli 1/N (%)": [100 * equal_weights[col] for col in prices.columns],
+        "Eşit ağırlıklı 1/N (%)": [100 * equal_weights[col] for col in prices.columns],
     }
-).set_index("Varlik")
-st.dataframe(weight_table.style.format("{:.2f}"), use_container_width=True)
-st.caption(f"Markowitz cozum yontemi: {markowitz_method}.")
+).set_index("Varlık")
+st.dataframe(
+    weight_table.style.format("{:.2f}"),
+    use_container_width=True,
+)
+st.caption(f"Markowitz çözüm yöntemi: {markowitz_method}. Ağırlıklar eğitim dönemi verilerinden hesaplanmıştır.")
 
-st.subheader("Orneklem disi test sonuclari")
+st.divider()
+st.subheader("Örneklem Dışı Test Sonuçları")
+st.caption(
+    f"Başlangıç sermayesi: {budget:,.2f} USD · İşlem komisyonu: %{commission_pct:.2f} · "
+    f"Yeniden dengeleme aralığı: {REBALANCE_EVERY} getiri gözlemi"
+)
 results = pd.DataFrame(
     {
-        "Esit agirlikli 1/N": equal_summary,
+        "Eşit ağırlıklı 1/N": equal_summary,
         "Markowitz": markowitz_summary,
         "HRP": hrp_summary,
     }
 )
-st.dataframe(results, use_container_width=True)
+st.dataframe(results.style.format("{:.2f}"), use_container_width=True)
 st.caption(
-    "CVaR %95, test donemindeki en dusuk yuzde 5'lik gunluk net portfoy getirilerinin ortalamasidir. "
-    "Negatif deger kaybi ifade eder. Komisyon varsayimi, ilk alim ve yeniden dengeleme islemleri icin uygulanir."
+    "CVaR %95, en düşük yüzde 5'lik günlük net portföy getirilerinin ortalamasıdır. "
+    "Negatif değer, günlük kaybı ifade eder. Komisyon; başlangıç alımı ve yeniden dengeleme "
+    "işlemleri için modele dâhil edilmiştir."
 )
 
-st.subheader("Test donemi portfoy degeri")
-fig, ax = plt.subplots(figsize=(10, 4.5))
-ax.plot(equal_curve.index, equal_curve.values, label="Esit agirlikli 1/N", linestyle="--")
-ax.plot(markowitz_curve.index, markowitz_curve.values, label="Markowitz", linewidth=2)
-ax.plot(hrp_curve.index, hrp_curve.values, label="HRP", linewidth=2)
-ax.set_ylabel("Portfoy degeri (USD)")
+st.divider()
+st.subheader("Test Döneminde Portföy Değerinin Seyri")
+st.caption("Grafik, üç stratejinin komisyonlar düşüldükten sonraki portföy değerlerini göstermektedir.")
+fig, ax = plt.subplots(figsize=(11, 4.8))
+ax.plot(equal_curve.index, equal_curve.values, label="Eşit ağırlıklı 1/N", linestyle="--", linewidth=1.8)
+ax.plot(markowitz_curve.index, markowitz_curve.values, label="Markowitz", linewidth=2.0)
+ax.plot(hrp_curve.index, hrp_curve.values, label="HRP", linewidth=2.0)
+ax.set_ylabel("Portföy değeri (USD)")
 ax.set_xlabel("Tarih")
-ax.grid(alpha=0.3)
-ax.legend()
+ax.grid(alpha=0.25)
+ax.legend(frameon=False, ncol=3, loc="best")
 fig.tight_layout()
-st.pyplot(fig)
+st.pyplot(fig, use_container_width=True)
 plt.close(fig)
 
-best_strategy = max(
-    [("Esit agirlikli 1/N", equal_summary), ("Markowitz", markowitz_summary), ("HRP", hrp_summary)],
-    key=lambda item: item[1]["Net son deger (USD)"],
-)[0]
-st.subheader("Sonuclarin kisa yorumu")
+strategies = {
+    "Eşit ağırlıklı 1/N": equal_summary,
+    "Markowitz": markowitz_summary,
+    "HRP": hrp_summary,
+}
+best_strategy = max(strategies, key=lambda name: strategies[name]["Net son değer (USD)"])
+st.subheader("Kısa Değerlendirme")
 st.write(
-    f"Secilen komisyon oraninda ({commission_pct:.2f}%), test donemi sonunda en yuksek net portfoy "
-    f"degerine ulasan strateji **{best_strategy}** olmustur. Bu sonuc yalnizca secilen varliklar, "
-    "tarih araligi ve test varsayimlari icin gecerlidir; tek basina gelecekteki performans gostergesi degildir."
+    f"Seçilen komisyon oranı ve test dönemi varsayımları altında en yüksek net son portföy "
+    f"değerine ulaşan strateji **{best_strategy}** olmuştur. Bu bulgu yalnızca incelenen "
+    "varlıklar, dönem ve model ayarları için geçerlidir; tek başına gelecekteki performans "
+    "hakkında sonuç vermez."
 )
 
-st.subheader("Yontem notlari ve sinirliliklar")
-st.markdown(
-    "- Fiyat verileri Yahoo Finance uzerinden alinir ve saatlik onbellekte tutulur.\n"
-    "- Veriler uc varligin ortak tarihlerine gore hizalanir; bu nedenle Bitcoin'in hafta sonu getirileri "
-    "ortak islem takvimine dahil edilmez.\n"
-    "- Model agirliklari egitim doneminde hesaplanir ve test doneminde sabit hedef agirliklar kullanilir.\n"
-    "- Test doneminde agirliklar her 21 getiri gozleminde hedef dagilima geri cekilir; hedef agirliklar "
-    "test donemi icinde yeniden optimize edilmez.\n"
-    "- Alis-satis makasi, piyasa etkisi/kayma, vergiler ve fonlama maliyetleri modellenmemistir.\n"
-    "- Sonuclar veri saglayicisindaki duzeltmelere ve kutuphane surumlerine gore degisebilir."
-)
+with st.expander("Yöntem, varsayımlar ve sınırlılıklar"):
+    st.markdown(
+        "- Fiyat verileri Yahoo Finance üzerinden alınır ve bir saat süreyle önbelleğe alınır.\n"
+        "- Varlıklar ortak tarihler üzerinden hizalanır; bu nedenle Bitcoin'in hafta sonu getirileri "
+        "analize dâhil edilmez.\n"
+        "- Markowitz ve HRP ağırlıkları eğitim döneminde hesaplanır; test döneminde hedef ağırlıklar "
+        "yeniden optimize edilmez.\n"
+        "- Portföy, test döneminde her 21 getiri gözleminde hedef ağırlıklara göre yeniden dengelenir.\n"
+        "- Alış-satış makası, piyasa etkisi/kayma, vergiler ve fonlama maliyetleri modellenmemiştir.\n"
+        "- Sonuçlar veri sağlayıcısındaki düzeltmelere ve yazılım kütüphanelerinin sürümlerine göre değişebilir."
+    )
+
+st.caption("Veri kaynağı: Yahoo Finance · Uygulama: Python ve Streamlit · Kullanım amacı: Eğitim ve araştırma")
