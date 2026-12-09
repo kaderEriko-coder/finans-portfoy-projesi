@@ -44,7 +44,7 @@ st.markdown(
         border: 1px solid rgba(100, 116, 139, .22);
       }
       .hero-kicker {font-size: .76rem; font-weight: 700; letter-spacing: .10em;
-        text-transform: uppercase; opacity: .72; margin-bottom: .35rem;}
+        text-transform: none; opacity: .72; margin-bottom: .35rem;}
       .hero-title {font-size: clamp(1.55rem, 3vw, 2.15rem); font-weight: 750;
         line-height: 1.2; margin: 0;}
       .hero-subtitle {font-size: .98rem; opacity: .82; margin-top: .55rem;}
@@ -68,7 +68,7 @@ st.markdown(
 st.markdown(
     """
     <div class="hero">
-      <div class="hero-kicker">Finansal veri analizi · Matematiksel modelleme</div>
+      <div class="hero-kicker" lang="tr">FİNANSAL VERİ ANALİZİ · MATEMATİKSEL MODELLEME</div>
       <div class="hero-title">Akıllı Portföy Optimizasyonu ve Risk Analizi</div>
       <div class="hero-subtitle">
         Altın, gümüş ve Bitcoin varlıklarında Markowitz, Hiyerarşik Risk Paritesi (HRP)
